@@ -327,6 +327,6 @@ Item {
     LazyLoader {
         id: hyprlandOverviewLoader
         active: CompositorService.isHyprland
-        source: "Modules/WorkspaceOverlays/HyprlandOverview.qml"
+        source: "Modules/WorkspaceOverlays/SpreadOverview.qml"
     }
 }

@@ -1198,6 +1198,8 @@ Singleton {
     function overviewActiveOnScreen(screenOrName) {
         if (isUmbriel)
             return UmbrielService.overviewOpen;
+        if (isHyprland)
+            return HyprlandService.inOverview;
         return isNiri && NiriService.inOverview;
     }
 
