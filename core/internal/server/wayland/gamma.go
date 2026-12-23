@@ -165,6 +165,52 @@ func scaleRamp(ramp GammaRamp, factor float64) {
 	}
 }
 
+// SMPTE ST 2084 (PQ), relative to 10000 nits
+const (
+	pqM1 = 2610.0 / 16384
+	pqM2 = 2523.0 / 4096 * 128
+	pqC1 = 3424.0 / 4096
+	pqC2 = 2413.0 / 4096 * 32
+	pqC3 = 2392.0 / 4096 * 32
+)
+
+func pqToLight(signal float64) float64 {
+	e := math.Pow(clamp01(signal), 1/pqM2)
+	return math.Pow(math.Max(e-pqC1, 0)/(pqC2-pqC3*e), 1/pqM1)
+}
+
+func lightToPQ(light float64) float64 {
+	y := math.Pow(clamp01(light), pqM1)
+	return math.Pow((pqC1+pqC2*y)/(1+pqC3*y), pqM2)
+}
+
+// GenerateHDRRamp dims and tints an output in HDR mode. A panel in HDR ignores
+// its backlight, and scaling the PQ signal like an SDR one would crush it, so
+// the scale is applied to the light each value stands for.
+func GenerateHDRRamp(size uint32, temp int, light float64) GammaRamp {
+	ramp := GammaRamp{
+		Red:   make([]uint16, size),
+		Green: make([]uint16, size),
+		Blue:  make([]uint16, size),
+	}
+
+	wp := calcWhitepoint(temp)
+	scale := func(in, tint float64) uint16 {
+		out := lightToPQ(in * light * math.Pow(tint, 2.2))
+		return uint16(math.Round(clamp01(out) * 65535.0))
+	}
+	for i := range size {
+		if i == 0 {
+			continue // black stays black
+		}
+		in := pqToLight(float64(i) / float64(size-1))
+		ramp.Red[i] = scale(in, wp.r)
+		ramp.Green[i] = scale(in, wp.g)
+		ramp.Blue[i] = scale(in, wp.b)
+	}
+	return ramp
+}
+
 func GenerateIdentityRamp(size uint32) GammaRamp {
 	ramp := GammaRamp{
 		Red:   make([]uint16, size),

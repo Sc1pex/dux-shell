@@ -30,6 +30,8 @@ func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, manager *Manager) {
 		handleSetGamma(conn, req, manager)
 	case "wayland.gamma.setEnabled":
 		handleSetEnabled(conn, req, manager)
+	case "wayland.gamma.setHDRBrightness":
+		handleSetHDRBrightness(conn, req, manager)
 	case "wayland.gamma.subscribe":
 		handleSubscribe(conn, req, manager)
 	case "wayland.icc.getStatus":
@@ -229,6 +231,27 @@ func handleICCRemove(conn *ipc.ConnWriter, req ipc.Request, manager *Manager) {
 	}
 
 	conn.Respond(req.ID, models.SuccessResult{Success: true, Message: "ICC profile removed"})
+}
+
+func handleSetHDRBrightness(conn *ipc.ConnWriter, req ipc.Request, manager *Manager) {
+	output, err := params.String(req.Params, "output")
+	if err != nil {
+		conn.RespondError(req.ID, err.Error())
+		return
+	}
+
+	percent, err := params.Int(req.Params, "percent")
+	if err != nil {
+		conn.RespondError(req.ID, err.Error())
+		return
+	}
+
+	if err := manager.SetHDRBrightness(output, percent); err != nil {
+		conn.RespondError(req.ID, err.Error())
+		return
+	}
+
+	conn.Respond(req.ID, models.SuccessResult{Success: true, Message: "HDR brightness set"})
 }
 
 func handleICCListOutputs(conn *ipc.ConnWriter, req ipc.Request, manager *Manager) {

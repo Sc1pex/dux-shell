@@ -143,6 +143,7 @@ func cloneConfig(cfg Config) Config {
 	cfg.ICCProfiles = maps.Clone(cfg.ICCProfiles)
 	cfg.OutputTemps = maps.Clone(cfg.OutputTemps)
 	cfg.OutputBrightness = maps.Clone(cfg.OutputBrightness)
+	cfg.HDRBrightness = maps.Clone(cfg.HDRBrightness)
 	return cfg
 }
 
@@ -1042,7 +1043,13 @@ func (m *Manager) applyGamma(temp int) {
 		}
 
 		var ramp GammaRamp
-		if out.iccPath != "" && out.iccProfile != nil {
+		if out.hdr {
+			hdrTemp := targetTemp
+			if hdrTemp <= 0 {
+				hdrTemp = neutralTemp
+			}
+			ramp = GenerateHDRRamp(out.rampSize, hdrTemp, out.hdrLight)
+		} else if out.iccPath != "" && out.iccProfile != nil {
 			// The profile describes the display at the white point display
 			// profiles are produced at (D65); a target temperature is composed
 			// on top of it.
@@ -1065,7 +1072,7 @@ func (m *Manager) applyGamma(temp int) {
 			}
 			ramp = GenerateGammaRamp(out.rampSize, outTemp, gamma, contrast)
 		}
-		if out.dimScale > 0 {
+		if out.dimScale > 0 && !out.hdr {
 			scaleRamp(ramp, out.dimScale)
 		}
 		buf := bytes.NewBuffer(make([]byte, 0, int(out.rampSize)*6))
@@ -1429,7 +1436,19 @@ func (m *Manager) needsControls() bool {
 		len(m.config.ICCProfiles) > 0 ||
 		len(m.config.OutputTemps) > 0 ||
 		len(m.config.OutputBrightness) > 0 ||
+		m.hdrDimmed() ||
 		m.fading.Load()
+}
+
+// hdrDimmed reports whether an output in HDR is below full brightness. The
+// caller holds configMutex.
+func (m *Manager) hdrDimmed() bool {
+	for _, percent := range m.config.HDRBrightness {
+		if percent < 100 {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) syncControls() {
@@ -1513,7 +1532,7 @@ func (m *Manager) loadConfiguredICC() bool {
 	iccProfiles := config.ICCProfiles
 	outputTemps := config.OutputTemps
 
-	if len(iccProfiles) == 0 && len(outputTemps) == 0 && len(config.OutputBrightness) == 0 {
+	if len(iccProfiles) == 0 && len(outputTemps) == 0 && len(config.OutputBrightness) == 0 && len(config.HDRBrightness) == 0 {
 		return false
 	}
 
@@ -1543,7 +1562,7 @@ func (m *Manager) attachConfiguredICC(outputID uint32, outputName string) {
 	iccProfiles := config.ICCProfiles
 	outputTemps := config.OutputTemps
 
-	if len(iccProfiles) == 0 && len(outputTemps) == 0 && len(config.OutputBrightness) == 0 {
+	if len(iccProfiles) == 0 && len(outputTemps) == 0 && len(config.OutputBrightness) == 0 && len(config.HDRBrightness) == 0 {
 		m.publishICCState()
 		return
 	}
@@ -1577,6 +1596,12 @@ func (m *Manager) applyConfiguredICCForOutput(out *outputState, outputName strin
 
 	if temp, ok := config.OutputTemps[outputName]; ok {
 		out.outputTemp = temp
+		changed = true
+	}
+
+	if percent, ok := config.HDRBrightness[outputName]; ok {
+		out.hdr = true
+		out.hdrLight = hdrLight(percent)
 		changed = true
 	}
 
@@ -1978,6 +2003,67 @@ func (m *Manager) SetOutputBrightness(outputName string, percent int) error {
 		})
 		if matched {
 			m.applyCurrentTemp("output-brightness-change")
+		}
+	})
+
+	return nil
+}
+
+func hdrLight(percent int) float64 {
+	return float64(min(max(percent, 1), 100)) / 100
+}
+
+// SetHDRBrightness sets the brightness of an output in HDR mode, where the
+// backlight has no effect. A negative percent means the output left HDR. It is
+// not saved: the backlight level it follows already is.
+func (m *Manager) SetHDRBrightness(outputName string, percent int) error {
+	if err := validateOutputName(outputName); err != nil {
+		return err
+	}
+	hdr := percent >= 0
+	percent = min(max(percent, 1), 100)
+
+	m.configMutex.Lock()
+	current, known := m.config.HDRBrightness[outputName]
+	if known == hdr && (!hdr || current == percent) {
+		m.configMutex.Unlock()
+		return nil
+	}
+	if m.config.HDRBrightness == nil {
+		m.config.HDRBrightness = make(map[string]int)
+	}
+	if hdr {
+		m.config.HDRBrightness[outputName] = percent
+	} else {
+		delete(m.config.HDRBrightness, outputName)
+	}
+	m.configMutex.Unlock()
+
+	m.post(func() {
+		defer m.updateStateFromSchedule()
+
+		if m.releaseIdleControls() {
+			return
+		}
+		if !m.controlsInitialized {
+			if !m.needsControls() || !m.ensureOutputControls() {
+				return
+			}
+		}
+
+		matched := false
+		m.outputs.Range(func(_ uint32, out *outputState) bool {
+			if name, ok := m.outputNames.Load(out.id); !ok || name != outputName {
+				return true
+			}
+			out.hdr = hdr
+			out.hdrLight = hdrLight(percent)
+			out.lastTemp = 0
+			matched = true
+			return true
+		})
+		if matched {
+			m.applyCurrentTemp("hdr-brightness-change")
 		}
 	})
 

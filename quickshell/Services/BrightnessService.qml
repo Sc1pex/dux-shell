@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Common
 import qs.Services
@@ -33,6 +34,57 @@ Singleton {
         return getDeviceBrightness(deviceToUse);
     }
     property bool brightnessInitialized: false
+
+    // A panel in HDR ignores its backlight, so its level is also applied to the picture (Hyprland only)
+    readonly property string hdrPanel: {
+        if (!CompositorService.isHyprland)
+            return "";
+        const panel = Hyprland.monitors.values.find(m => isInternalPanelName(m.name) && (m.lastIpcObject?.colorManagementPreset ?? "").startsWith("hdr"));
+        return panel?.name ?? "";
+    }
+    readonly property int hdrPanelLevel: {
+        const backlight = devices.find(d => d.class === "backlight");
+        return backlight ? getDeviceBrightness(backlight.id) : 100;
+    }
+    property string dimmedHdrPanel: ""
+
+    onHdrPanelChanged: syncHdrPanel()
+    onHdrPanelLevelChanged: syncHdrPanel()
+
+    function syncHdrPanel() {
+        if (!DMSService.isConnected)
+            return;
+        const send = (output, percent) => DMSService.sendRequest("wayland.gamma.setHDRBrightness", {
+                "output": output,
+                "percent": percent
+            }, response => {
+                if (response.error)
+                    log.warn("Failed to set HDR brightness:", response.error);
+            });
+        if (dimmedHdrPanel && dimmedHdrPanel !== hdrPanel)
+            send(dimmedHdrPanel, -1);
+        if (hdrPanel)
+            send(hdrPanel, hdrPanelLevel);
+        dimmedHdrPanel = hdrPanel;
+    }
+
+    Connections {
+        target: Hyprland
+        enabled: CompositorService.isHyprland
+
+        function onRawEvent(event) {
+            if (event.name === "monitoraddedv2" || event.name === "configreloaded")
+                hdrRefresh.restart();
+        }
+    }
+
+    // the screen's colour mode is known a moment after the event
+    Timer {
+        id: hdrRefresh
+        interval: 400
+        running: CompositorService.isHyprland
+        onTriggered: Hyprland.refreshMonitors()
+    }
     property bool suppressOsd: true
 
     signal brightnessChanged(bool showOsd, var deviceIds)
@@ -783,6 +835,7 @@ Singleton {
                 return;
             }
             requestBrightnessState();
+            syncHdrPanel();
         }
 
         function onBrightnessStateUpdate(data) {

@@ -48,6 +48,7 @@ type Config struct {
 	ICCProfiles       map[string]string `json:"iccProfiles,omitempty"`      // outputName -> file in ICCProfilesDir, or an absolute path
 	OutputTemps       map[string]int    `json:"outputTemps,omitempty"`      // outputName -> per-output color temperature (K)
 	OutputBrightness  map[string]int    `json:"outputBrightness,omitempty"` // outputName -> software brightness percent, below 100 only
+	HDRBrightness     map[string]int    `json:"hdrBrightness,omitempty"`    // outputName -> brightness percent; an entry means the output is in HDR (PQ)
 }
 
 type State struct {
@@ -177,6 +178,8 @@ type outputState struct {
 	iccProfile   *icc.Profile // cached parsed ICC profile (nil if not loaded)
 	outputTemp   int          // per-output white point (K), 0 = neutral
 	dimScale     float64      // software brightness ramp scale, 0 = full
+	hdr          bool         // the output shows PQ, so its ramp works on light instead of signal
+	hdrLight     float64      // share of the light kept in HDR, 0-1
 	gammaRefused bool         // the latest control failed before reporting gamma_size
 }
 
