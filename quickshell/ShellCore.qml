@@ -329,4 +329,9 @@ Item {
         active: CompositorService.isHyprland
         source: "Modules/WorkspaceOverlays/SpreadOverview.qml"
     }
+
+    LazyLoader {
+        active: CompositorService.isHyprland
+        source: "Modules/Capture/CapturePanel.qml"
+    }
 }
