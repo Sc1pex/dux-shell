@@ -28,6 +28,70 @@ Item {
 
     property bool chargeLimitSupported: Qt.platform.os === "linux"
 
+    // Lenovo's charging modes, through the charge-mode command. They replace the charge limit where they exist.
+    property var chargeModes: []
+    property string chargeMode: ""
+    readonly property bool hasChargeModes: chargeModes.length > 0
+    readonly property var chargeModeInfo: ({
+            "conservation": {
+                "name": "Conservation",
+                "text": "Stops at 80%. Best for the battery when the laptop is usually plugged in."
+            },
+            "normal": {
+                "name": "Normal",
+                "text": "Charges to 100%."
+            },
+            "quick": {
+                "name": "Quick charge",
+                "text": "Charges to 100%, faster. The battery gets warmer and wears a little more."
+            }
+        })
+
+    function refreshChargeMode() {
+        chargeModeProbe.running = true;
+    }
+
+    function setChargeMode(mode) {
+        if (mode === chargeMode || applyChargeMode.running)
+            return;
+        applyChargeMode.command = ["pkexec", "/run/current-system/sw/bin/charge-mode", "set", mode];
+        applyChargeMode.running = true;
+    }
+
+    Process {
+        id: chargeModeProbe
+        running: Qt.platform.os === "linux"
+        command: ["charge-mode", "get"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const words = text.trim().split(/\s+/).filter(w => w in root.chargeModeInfo);
+                if (words.length < 2)
+                    return;
+                root.chargeMode = words[0];
+                root.chargeModes = words.slice(1);
+                // the battery icon, time estimate and alerts all go by this limit
+                const limit = words[0] === "conservation" ? 80 : 100;
+                if (SettingsData.batteryChargeLimit !== limit)
+                    SettingsData.set("batteryChargeLimit", limit);
+            }
+        }
+    }
+
+    Process {
+        id: applyChargeMode
+        stderr: StdioCollector {
+            id: chargeModeError
+        }
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                ToastService.showError("Couldn't change the charging mode", chargeModeError.text.trim());
+            root.refreshChargeMode();
+        }
+    }
+
+    onVisibleChanged: if (visible)
+        refreshChargeMode()
+
     Component.onCompleted: BatteryService.addRef()
     Component.onDestruction: BatteryService.removeRef()
 
@@ -234,13 +298,28 @@ done
             SettingsCard {
                 width: parent.width
                 iconName: "tune"
-                title: I18n.tr("Protection", "battery settings card title for charge limit")
+                title: root.hasChargeModes ? "Charging" : I18n.tr("Protection", "battery settings card title for charge limit")
                 settingKey: "batteryProtection"
-                tags: ["battery", "protection", "charge", "limit"]
+                tags: ["battery", "protection", "charge", "limit", "conservation", "quick"]
+
+                SettingsButtonGroupRow {
+                    id: chargeModeRow
+                    settingKey: "batteryChargeMode"
+                    text: "Charging mode"
+                    description: root.chargeModeInfo[root.chargeMode]?.text ?? ""
+                    visible: root.hasChargeModes
+                    model: root.chargeModes.map(mode => root.chargeModeInfo[mode].name)
+                    currentIndex: root.chargeModes.indexOf(root.chargeMode)
+                    onSelectionChanged: (index, selected) => {
+                        if (selected)
+                            root.setChargeMode(root.chargeModes[index]);
+                    }
+                }
 
                 SettingsSliderRow {
                     settingKey: "batteryChargeLimit"
                     text: I18n.tr("Charge limit")
+                    visible: !root.hasChargeModes
                     value: SettingsData.batteryChargeLimit
                     minimum: 50
                     maximum: 100
@@ -265,7 +344,7 @@ done
                 }
 
                 SettingsRow {
-                    visible: Qt.platform.os === "linux" && BatteryService.batteryAvailable && !root.chargeLimitSupported
+                    visible: Qt.platform.os === "linux" && BatteryService.batteryAvailable && !root.chargeLimitSupported && !root.hasChargeModes
                     body: StyledText {
                         width: parent.width
                         text: I18n.tr("No writable charge threshold file was found under /sys/class/power_supply.", "battery settings: why the charge limit could not be applied")
@@ -276,7 +355,7 @@ done
                 }
 
                 SettingsRow {
-                    visible: Qt.platform.os === "linux" && BatteryService.batteryAvailable && root.chargeLimitSupported
+                    visible: Qt.platform.os === "linux" && BatteryService.batteryAvailable && root.chargeLimitSupported && !root.hasChargeModes
                     body: Row {
                         // charge_control_* live in Linux sysfs; no BSD equivalent
                         width: parent.width
