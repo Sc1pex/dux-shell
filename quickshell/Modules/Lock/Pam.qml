@@ -627,6 +627,15 @@ Scope {
         }
     }
 
+    Connections {
+        target: IdleService
+
+        function onMonitorsOffChanged() {
+            if (!IdleService.monitorsOff)
+                root.checkFace();
+        }
+    }
+
     Timer {
         id: u2fErrorRetry
 

@@ -499,6 +499,15 @@ TestCase {
         verify(!pam.faceCheck);
     }
 
+    function test_faceCheckStartsWhenScreenWakes() {
+        const pam = lockedFacePam();
+        IdleService.monitorsOff = true;
+        compare(pam.passwd.starts, 0);
+        IdleService.monitorsOff = false;
+        compare(pam.passwd.starts, 1);
+        verify(pam.faceCheck);
+    }
+
     function test_faceCheckNeedsLockAndHowdy() {
         const pam = lockedFacePam();
         pam.lockSecured = false;
