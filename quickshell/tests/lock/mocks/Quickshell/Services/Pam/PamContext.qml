@@ -7,6 +7,7 @@ Item {
     property string message
     property bool responseRequired: false
     property int starts: 0
+    property var responses: []
     property bool startSucceeds: true
     property bool startFailsSynchronously: false
     signal completed(int res)
@@ -21,6 +22,7 @@ Item {
         if (!startSucceeds)
             return false;
         starts++;
+        responseRequired = false;
         active = true;
         return true;
     }
@@ -28,6 +30,7 @@ Item {
         active = false;
     }
     function respond(value) {
+        responses = responses.concat([value]);
     }
     function deliverMessage() {
         if (active)

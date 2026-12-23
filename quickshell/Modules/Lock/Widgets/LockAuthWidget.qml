@@ -171,7 +171,7 @@ Item {
 
         // onStateChanged only fires when the conversation ends, too late between prompts
         function onAwaitingUserInputChanged() {
-            if (root.pam.awaitingUserInput)
+            if (root.pam.awaitingUserInput && !root.pam.faceCheck)
                 passwordField.clear();
         }
     }

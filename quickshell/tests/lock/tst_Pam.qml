@@ -28,6 +28,7 @@ TestCase {
         SettingsData.maxFprintTries = 2;
         AdminPolicy.disableCustomLockPam = false;
         MockFiles.missing = [];
+        MockFiles.texts = ({});
         Log.warnings = [];
         SessionService.preparingForSleep = false;
         IdleService.monitorsOff = false;
@@ -467,5 +468,85 @@ TestCase {
         compare(pam.fprint.errorTries, pam.fprint.maxErrorTries);
         compare(pam.fprint.status, "stopped");
         verify(!pam.fprint.retrying);
+    }
+
+    function lockedFacePam() {
+        MockFiles.texts = {
+            "/etc/pam.d/dankshell": "auth sufficient pam_howdy.so"
+        };
+        SettingsData.enableFprint = false;
+        const pam = createTemporaryObject(factory, tests);
+        pam.lockSecured = true;
+        return pam;
+    }
+
+    function deliverPrompt(pam) {
+        pam.passwd.responseRequired = true;
+        pam.passwd.deliverMessage();
+    }
+
+    function test_faceCheckStartsOnLidOpenAndResume() {
+        const pam = lockedFacePam();
+        compare(pam.passwd.starts, 0);
+        SessionService.lidOpened();
+        compare(pam.passwd.starts, 1);
+        verify(pam.faceCheck);
+        verify(!pam.authBusy);
+        SessionService.sessionResumed();
+        compare(pam.passwd.starts, 1);
+        pam.passwd.finish(PamResult.Success);
+        verify(pam.unlockInProgress);
+        verify(!pam.faceCheck);
+    }
+
+    function test_faceCheckNeedsLockAndHowdy() {
+        const pam = lockedFacePam();
+        pam.lockSecured = false;
+        SessionService.lidOpened();
+        compare(pam.passwd.starts, 0);
+
+        MockFiles.texts = ({});
+        pam.lockSecured = true;
+        SessionService.lidOpened();
+        SessionService.sessionResumed();
+        compare(pam.passwd.starts, 0);
+    }
+
+    function test_failedFaceCheckWaitsForPassword() {
+        const pam = lockedFacePam();
+        SessionService.lidOpened();
+        deliverPrompt(pam);
+        verify(pam.awaitingUserInput);
+        compare(pam.state, "");
+
+        SessionService.lidOpened();
+        compare(pam.passwd.starts, 2);
+        verify(!pam.awaitingUserInput);
+
+        deliverPrompt(pam);
+        pam.submitPassword();
+        compare(pam.passwd.starts, 3);
+        verify(pam.faceCheck);
+
+        deliverPrompt(pam);
+        pam.buffer = "secret";
+        pam.submitPassword();
+        compare(pam.passwd.starts, 3);
+        verify(pam.authBusy);
+        compare(pam.passwd.responses, ["secret"]);
+    }
+
+    function test_passwordTypedDuringFaceCheckIsSentAtThePrompt() {
+        const pam = lockedFacePam();
+        SessionService.lidOpened();
+        pam.buffer = "secret";
+        SessionService.sessionResumed();
+        compare(pam.passwd.starts, 1);
+        pam.submitPassword();
+        verify(pam.authBusy);
+        compare(pam.passwd.responses, []);
+        deliverPrompt(pam);
+        compare(pam.passwd.responses, ["secret"]);
+        compare(pam.passwd.starts, 1);
     }
 }

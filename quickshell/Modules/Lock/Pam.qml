@@ -30,7 +30,10 @@ Scope {
     property string authPromptText: ""
     property bool responseSubmitted: false
     property bool awaitingUserInput: false
-    readonly property bool authBusy: passwd.active && !root.awaitingUserInput
+    // a face check that started without a submit: typing stays possible, the prompt waits for it
+    property bool faceCheck: false
+    readonly property bool faceAvailable: passwd.config === "dankshell" && dankshellConfigWatcher.loaded && dankshellConfigWatcher.text().includes("pam_howdy")
+    readonly property bool authBusy: passwd.active && !root.awaitingUserInput && !root.faceCheck
     property var attemptInfoMessages: []
     property bool lockoutAnnouncedThisAttempt: false
 
@@ -60,8 +63,27 @@ Scope {
         u2f.checkAvail();
     }
 
+    function checkFace(): void {
+        if (!root.lockSecured || !root.faceAvailable || root.unlockInProgress || root.u2fPending || root.buffer !== "")
+            return;
+        if (passwd.active && !root.awaitingUserInput)
+            return;
+        passwd.abort();
+        root.responseSubmitted = false;
+        root.lockMessage = "";
+        root.faceCheck = passwd.start();
+        if (root.faceCheck)
+            passwdActiveTimeout.restart();
+    }
+
     // start() runs every auth module before the first prompt (howdy, fprintd), so only on submit
+    // or for a face check
     function submitPassword(): void {
+        if (root.faceCheck && root.buffer === "") {
+            root.checkFace();
+            return;
+        }
+        root.faceCheck = false;
         root.responseSubmitted = true;
         if (!passwd.active) {
             passwd.start();
@@ -307,6 +329,7 @@ Scope {
                     passwdActiveTimeout.running = false;
             } else {
                 passwdActiveTimeout.running = false;
+                root.faceCheck = false;
             }
         }
     }
@@ -595,10 +618,12 @@ Scope {
 
         function onSessionResumed() {
             fprint.recover();
+            root.checkFace();
         }
 
         function onLidOpened() {
             fprint.recover();
+            root.checkFace();
         }
     }
 
