@@ -184,7 +184,7 @@ func lightToPQ(light float64) float64 {
 	return math.Pow((pqC1+pqC2*y)/(1+pqC3*y), pqM2)
 }
 
-// GenerateHDRRamp dims and tints an output in HDR mode. A panel in HDR ignores
+// GenerateHDRRamp dims or brightens and tints an output in HDR mode. A panel in HDR ignores
 // its backlight, and scaling the PQ signal like an SDR one would crush it, so
 // the scale is applied to the light each value stands for.
 func GenerateHDRRamp(size uint32, temp int, light float64) GammaRamp {

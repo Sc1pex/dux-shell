@@ -1436,19 +1436,8 @@ func (m *Manager) needsControls() bool {
 		len(m.config.ICCProfiles) > 0 ||
 		len(m.config.OutputTemps) > 0 ||
 		len(m.config.OutputBrightness) > 0 ||
-		m.hdrDimmed() ||
+		len(m.config.HDRBrightness) > 0 ||
 		m.fading.Load()
-}
-
-// hdrDimmed reports whether an output in HDR is below full brightness. The
-// caller holds configMutex.
-func (m *Manager) hdrDimmed() bool {
-	for _, percent := range m.config.HDRBrightness {
-		if percent < 100 {
-			return true
-		}
-	}
-	return false
 }
 
 func (m *Manager) syncControls() {
@@ -2009,8 +1998,12 @@ func (m *Manager) SetOutputBrightness(outputName string, percent int) error {
 	return nil
 }
 
+// hdrMaxLight is what full brightness means in HDR: 2.1 times the normal white
+// of 203 nits, the same range as GNOME's slider.
+const hdrMaxLight = 2.1
+
 func hdrLight(percent int) float64 {
-	return float64(min(max(percent, 1), 100)) / 100
+	return float64(min(max(percent, 1), 100)) / 100 * hdrMaxLight
 }
 
 // SetHDRBrightness sets the brightness of an output in HDR mode, where the

@@ -179,7 +179,7 @@ type outputState struct {
 	outputTemp   int          // per-output white point (K), 0 = neutral
 	dimScale     float64      // software brightness ramp scale, 0 = full
 	hdr          bool         // the output shows PQ, so its ramp works on light instead of signal
-	hdrLight     float64      // share of the light kept in HDR, 0-1
+	hdrLight     float64      // light in HDR relative to the normal one, up to hdrMaxLight
 	gammaRefused bool         // the latest control failed before reporting gamma_size
 }
 

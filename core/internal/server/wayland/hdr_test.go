@@ -25,6 +25,11 @@ func TestHDRRampHalvesLight(t *testing.T) {
 	// normal white
 	white := int(math.Round(lightToPQ(203.0/10000) * (size - 1)))
 	assert.InDelta(t, 101.5, nits(half.Red[white]), 1)
+	brightest := GenerateHDRRamp(size, neutralTemp, hdrLight(100))
+	assert.InDelta(t, 426, nits(brightest.Red[white]), 4)
+	for i := 1; i < size; i++ {
+		assert.GreaterOrEqual(t, brightest.Red[i], brightest.Red[i-1])
+	}
 }
 
 func TestHDRRampNightLightIsWarm(t *testing.T) {
@@ -50,13 +55,13 @@ func TestManager_SetHDRBrightness(t *testing.T) {
 	assert.NoError(t, m.SetHDRBrightness("eDP-1", 40))
 	drain()
 	assert.True(t, panel.hdr)
-	assert.Equal(t, 0.4, panel.hdrLight)
+	assert.InDelta(t, 0.84, panel.hdrLight, 1e-9)
 	assert.False(t, other.hdr, "the external screen is left alone")
 	assert.Empty(t, LoadConfig().HDRBrightness, "not saved")
 
 	assert.NoError(t, m.SetHDRBrightness("eDP-1", 0))
 	drain()
-	assert.Equal(t, 0.01, panel.hdrLight, "never completely dark")
+	assert.InDelta(t, 0.021, panel.hdrLight, 1e-9, "never completely dark")
 
 	assert.NoError(t, m.SetHDRBrightness("eDP-1", -1))
 	drain()
@@ -66,11 +71,11 @@ func TestManager_SetHDRBrightness(t *testing.T) {
 	m.config.Enabled = false
 	assert.False(t, m.needsControls())
 	m.config.HDRBrightness = map[string]int{"eDP-1": 100}
-	assert.False(t, m.needsControls(), "full brightness needs no ramp")
+	assert.True(t, m.needsControls(), "full brightness is above normal white")
 	m.config.HDRBrightness["eDP-1"] = 60
 	assert.True(t, m.needsControls())
 
 	hotplugged := &outputState{id: 3}
 	assert.True(t, m.applyConfiguredICCForOutput(hotplugged, "eDP-1", m.configSnapshot()))
-	assert.Equal(t, 0.6, hotplugged.hdrLight, "a panel that comes back is dimmed again")
+	assert.InDelta(t, 1.26, hotplugged.hdrLight, 1e-9, "a panel that comes back is dimmed again")
 }
