@@ -9,28 +9,39 @@ import "../../Services/BootEntries.js" as BootEntries
 Item {
     id: root
 
-    property bool onAc: true
-
-    readonly property var timeoutValues: [0, 15, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 5400, 7200, 10800]
-    readonly property var timeoutOptions: timeoutValues.map(seconds => seconds === 0 ? I18n.tr("Never", "timeout option meaning the action never happens") : I18n.duration(seconds))
+    // Like the choices in GNOME, in seconds. 0 is never, a lock delay below 0 too.
+    readonly property var screenOffValues: [60, 120, 180, 240, 300, 480, 600, 900, 0]
+    readonly property var lockDelayValues: [0, 30, 60, 120, 180, 300, 1800, 3600, -1]
+    readonly property var suspendValues: [900, 1200, 1800, 2700, 3600, 5400, 7200, 0]
+    readonly property int screenOffTime: SettingsData.batteryMonitorTimeout
+    readonly property int lockDelay: SettingsData.batteryLockTimeout > 0 ? Math.max(0, SettingsData.batteryLockTimeout - screenOffTime) : -1
+    readonly property bool lockManaged: SettingsData.isManaged("acLockTimeout") || SettingsData.isManaged("batteryLockTimeout")
     readonly property var gracePeriodValues: [1, 2, 3, 4, 5, 10, 15, 20, 30]
     readonly property var gracePeriodOptions: gracePeriodValues.map(seconds => I18n.duration(seconds))
     readonly property string managedNote: I18n.tr("Managed by administrator policy", "settings note: the administrator lock policy sets this value")
 
-    function sourceKey(suffix) {
-        return (onAc ? "ac" : "battery") + suffix;
+    function timeText(seconds) {
+        return seconds > 0 ? I18n.duration(seconds) : I18n.tr("Never", "timeout option meaning the action never happens");
     }
 
-    function timeoutText(key) {
-        const index = timeoutValues.indexOf(SettingsData[key]);
-        return timeoutOptions[index >= 0 ? index : 0];
+    function lockDelayText(seconds) {
+        return seconds === 0 ? "Screen turns off" : timeText(seconds);
     }
 
-    function setTimeoutFromText(key, text) {
-        const index = timeoutOptions.indexOf(text);
-        if (index < 0)
-            return;
-        SettingsData.set(key, timeoutValues[index]);
+    function setBoth(suffix, seconds) {
+        SettingsData.set("ac" + suffix, seconds);
+        SettingsData.set("battery" + suffix, seconds);
+    }
+
+    function setLockDelay(seconds) {
+        if (!lockManaged)
+            setBoth("LockTimeout", seconds < 0 || screenOffTime === 0 ? 0 : screenOffTime + seconds);
+    }
+
+    function setScreenOffTime(seconds) {
+        const delay = screenOffTime > 0 ? lockDelay : 0;
+        setBoth("MonitorTimeout", seconds);
+        setLockDelay(delay);
     }
 
     function gracePeriodText(key) {
@@ -51,63 +62,75 @@ Item {
         SettingsDeferred {
             SettingsCard {
                 width: parent.width
-                iconName: "schedule"
-                title: I18n.tr("Idle", "noun, settings card title for idle timeout settings", true)
+                iconName: "energy_savings_leaf"
+                title: "Power saving"
                 settingKey: "idleSettings"
+                tags: ["idle", "timeout", "sleep", "automatic"]
 
-                SettingsButtonGroupRow {
-                    text: I18n.tr("Power source")
-                    visible: BatteryService.batteryAvailable
-                    model: [I18n.tr("AC power"), I18n.tr("Battery")]
-                    currentIndex: root.onAc ? 0 : 1
-                    checkEnabled: false
-                    onSelectionChanged: (index, selected) => {
-                        if (!selected)
-                            return;
-                        root.onAc = index === 0;
+                SettingsToggleRow {
+                    settingKey: "idleDimEnabled"
+                    tags: ["dim", "screen", "brightness", "idle"]
+                    text: "Dim screen"
+                    description: "Shortly before the screen turns off"
+                    enabled: root.screenOffTime > 0
+                    checked: SettingsData.idleDimEnabled
+                    onToggled: checked => SettingsData.set("idleDimEnabled", checked)
+                }
+
+                SettingsDropdownRow {
+                    settingKey: "monitorTimeout"
+                    tags: ["monitor", "display", "screen", "blank", "timeout", "off", "idle"]
+                    text: "Automatic screen blank"
+                    description: "Turns the screen off when the computer is not used"
+                    options: root.screenOffValues.map(root.timeText)
+                    currentValue: root.timeText(root.screenOffTime)
+                    onValueChanged: value => {
+                        const index = options.indexOf(value);
+                        if (index >= 0)
+                            root.setScreenOffTime(root.screenOffValues[index]);
                     }
                 }
 
                 SettingsDropdownRow {
                     settingKey: "lockTimeout"
                     tags: ["lock", "timeout", "idle", "automatic", "security"]
-                    text: I18n.tr("Automatically lock after")
-                    description: SettingsData.isManaged(root.sourceKey("LockTimeout")) ? root.managedNote : ""
-                    enabled: !SettingsData.isManaged(root.sourceKey("LockTimeout"))
-                    resetKeys: [root.sourceKey("LockTimeout")]
-                    options: root.timeoutOptions
-                    currentValue: root.timeoutText(root.sourceKey("LockTimeout"))
-                    onValueChanged: value => root.setTimeoutFromText(root.sourceKey("LockTimeout"), value)
+                    text: "Automatic screen lock"
+                    description: root.lockManaged ? root.managedNote : ""
+                    enabled: root.screenOffTime > 0 && !root.lockManaged
+                    options: root.lockDelayValues.map(root.lockDelayText)
+                    currentValue: root.lockDelayText(root.lockDelay)
+                    onValueChanged: value => {
+                        const index = options.indexOf(value);
+                        if (index >= 0)
+                            root.setLockDelay(root.lockDelayValues[index]);
+                    }
                 }
 
                 SettingsDropdownRow {
-                    settingKey: "monitorTimeout"
-                    tags: ["monitor", "display", "screen", "timeout", "off", "idle"]
-                    text: I18n.tr("Turn off displays after")
-                    resetKeys: [root.sourceKey("MonitorTimeout")]
-                    options: root.timeoutOptions
-                    currentValue: root.timeoutText(root.sourceKey("MonitorTimeout"))
-                    onValueChanged: value => root.setTimeoutFromText(root.sourceKey("MonitorTimeout"), value)
+                    settingKey: "batterySuspendTimeout"
+                    tags: ["suspend", "sleep", "timeout", "idle", "battery"]
+                    text: "Automatic suspend on battery"
+                    visible: BatteryService.batteryAvailable
+                    options: root.suspendValues.map(root.timeText)
+                    currentValue: root.timeText(SettingsData.batterySuspendTimeout)
+                    onValueChanged: value => {
+                        const index = options.indexOf(value);
+                        if (index >= 0)
+                            SettingsData.set("batterySuspendTimeout", root.suspendValues[index]);
+                    }
                 }
 
                 SettingsDropdownRow {
-                    settingKey: "postLockMonitorTimeout"
-                    tags: ["monitor", "display", "screen", "timeout", "off", "lock", "after", "post"]
-                    text: I18n.tr("Turn off displays after lock")
-                    resetKeys: [root.sourceKey("PostLockMonitorTimeout")]
-                    options: root.timeoutOptions
-                    currentValue: root.timeoutText(root.sourceKey("PostLockMonitorTimeout"))
-                    onValueChanged: value => root.setTimeoutFromText(root.sourceKey("PostLockMonitorTimeout"), value)
-                }
-
-                SettingsDropdownRow {
-                    settingKey: "suspendTimeout"
-                    tags: ["suspend", "sleep", "timeout", "idle", "system"]
-                    text: I18n.tr("Suspend system after")
-                    resetKeys: [root.sourceKey("SuspendTimeout")]
-                    options: root.timeoutOptions
-                    currentValue: root.timeoutText(root.sourceKey("SuspendTimeout"))
-                    onValueChanged: value => root.setTimeoutFromText(root.sourceKey("SuspendTimeout"), value)
+                    settingKey: "acSuspendTimeout"
+                    tags: ["suspend", "sleep", "timeout", "idle", "plugged", "ac"]
+                    text: BatteryService.batteryAvailable ? "Automatic suspend when plugged in" : "Automatic suspend"
+                    options: root.suspendValues.map(root.timeText)
+                    currentValue: root.timeText(SettingsData.acSuspendTimeout)
+                    onValueChanged: value => {
+                        const index = options.indexOf(value);
+                        if (index >= 0)
+                            SettingsData.set("acSuspendTimeout", root.suspendValues[index]);
+                    }
                 }
 
                 SettingsDropdownRow {
@@ -115,14 +138,14 @@ Item {
                     tags: ["suspend", "hibernate", "sleep", "behavior"]
                     visible: SessionService.hibernateSupported
                     text: I18n.tr("Suspend behavior")
-                    resetKeys: [root.sourceKey("SuspendBehavior")]
+                    resetKeys: ["acSuspendBehavior", "batterySuspendBehavior"]
                     options: [I18n.tr("Suspend"), I18n.tr("Hibernate"), I18n.tr("Suspend then hibernate")]
-                    currentValue: options[SettingsData[root.sourceKey("SuspendBehavior")]] ?? options[0]
+                    currentValue: options[SettingsData.batterySuspendBehavior] ?? options[0]
                     onValueChanged: value => {
                         const index = options.indexOf(value);
                         if (index < 0)
                             return;
-                        SettingsData.set(root.sourceKey("SuspendBehavior"), index);
+                        root.setBoth("SuspendBehavior", index);
                     }
                 }
 

@@ -1419,6 +1419,9 @@ var LOCAL_SPEC = {
     lowerDisplayRefreshRateOnBattery: {
         def: false
     },
+    idleDimEnabled: {
+        def: true
+    },
     lockBeforeSuspend: {
         def: false
     },

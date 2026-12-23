@@ -96,6 +96,20 @@ Item {
         model: ShellLayout.realScreens
 
         delegate: Loader {
+            id: dimWindowLoader
+            required property var modelData
+            active: IdleService.dimmed
+
+            sourceComponent: DimWindow {
+                screen: dimWindowLoader.modelData
+            }
+        }
+    }
+
+    Variants {
+        model: ShellLayout.realScreens
+
+        delegate: Loader {
             id: fadeWindowLoader
             required property var modelData
             readonly property FadeToLockWindow loadedWindow: item as FadeToLockWindow

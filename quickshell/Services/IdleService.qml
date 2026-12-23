@@ -22,15 +22,25 @@ Singleton {
     readonly property int suspendTimeout: isOnBattery ? SettingsData.batterySuspendTimeout : SettingsData.acSuspendTimeout
     readonly property int suspendBehavior: isOnBattery ? SettingsData.batterySuspendBehavior : SettingsData.acSuspendBehavior
     readonly property int postLockMonitorTimeout: isOnBattery ? SettingsData.batteryPostLockMonitorTimeout : SettingsData.acPostLockMonitorTimeout
+    // Like GNOME, after four fifths of the time until the screen turns off.
+    readonly property int dimTimeout: SettingsData.idleDimEnabled ? Math.round(monitorTimeout * 0.8) : 0
+    readonly property bool dimmed: dimMonitor.enabled && dimMonitor.isIdle
     readonly property bool postLockMonitorActive: isShellLocked && postLockMonitorTimeout > 0
 
     onEnabledChanged: _applyMonitorEnableds()
     onPostLockMonitorActiveChanged: _applyMonitorEnableds()
     onMonitorTimeoutChanged: _rearmIdleMonitors()
+    onDimTimeoutChanged: _rearmIdleMonitors()
     onLockTimeoutChanged: _rearmIdleMonitors()
     onSuspendTimeoutChanged: _rearmIdleMonitors()
     onPostLockMonitorTimeoutChanged: _rearmIdleMonitors()
-    onIsShellLockedChanged: _rearmIdleMonitors()
+    // Locking is not activity, so the time until suspend keeps counting.
+    onIsShellLockedChanged: {
+        dimMonitor.enabled = false;
+        monitorOffMonitor.enabled = false;
+        postLockMonitorOffMonitor.enabled = false;
+        Qt.callLater(_applyMonitorEnableds);
+    }
 
     function _applyMonitorEnableds() {
         // Gate on the shell's own inhibit state rather than relying on the
@@ -38,6 +48,7 @@ Singleton {
         // which goes inactive whenever the bar surface is occluded
         // (fullscreen windows) or hidden (auto-hide).
         const base = enabled && !SessionService.idleInhibited && !externalInhibitActive;
+        dimMonitor.enabled = base && dimTimeout > 0 && !isShellLocked;
         monitorOffMonitor.enabled = base && monitorTimeout > 0 && !postLockMonitorActive;
         postLockMonitorOffMonitor.enabled = enabled && postLockMonitorActive;
         lockMonitor.enabled = base && lockTimeout > 0;
@@ -45,6 +56,7 @@ Singleton {
     }
 
     function _rearmIdleMonitors() {
+        dimMonitor.enabled = false;
         monitorOffMonitor.enabled = false;
         postLockMonitorOffMonitor.enabled = false;
         lockMonitor.enabled = false;
@@ -110,6 +122,13 @@ Singleton {
         _hotplugPowerOffSent = true;
         log.info("Output connected while monitors are off, powering off again");
         CompositorService.powerOffMonitors();
+    }
+
+    IdleMonitor {
+        id: dimMonitor
+        timeout: root.dimTimeout > 0 ? root.dimTimeout : 86400
+        respectInhibitors: root.respectInhibitors
+        enabled: false
     }
 
     IdleMonitor {

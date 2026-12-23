@@ -839,6 +839,7 @@ Singleton {
     property string batteryPopoutPowerStyle: Spec.SPEC.batteryPopoutPowerStyle.def
     property bool batteryAutoPowerSaver: Spec.SPEC.batteryAutoPowerSaver.def
     property bool lowerDisplayRefreshRateOnBattery: Spec.SPEC.lowerDisplayRefreshRateOnBattery.def
+    property bool idleDimEnabled: Spec.SPEC.idleDimEnabled.def
     property bool lockBeforeSuspend: Spec.SPEC.lockBeforeSuspend.def
     property bool keepAwakeBlocksSleep: Spec.SPEC.keepAwakeBlocksSleep.def
     property bool loginctlLockIntegration: Spec.SPEC.loginctlLockIntegration.def
