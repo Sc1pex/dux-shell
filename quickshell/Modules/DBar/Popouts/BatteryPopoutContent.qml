@@ -249,7 +249,7 @@ Item {
             spacing: BatteryPopoutMetrics.sectionGap
 
             SettingsGroup {
-                visible: typeof PowerProfiles !== "undefined" && PowerProfiles.degradationReason !== PerformanceDegradationReason.None
+                visible: typeof PowerProfiles !== "undefined" && PowerProfiles.degradationReason !== PerformanceDegradationReason.None && PowerProfiles.profile !== PowerProfile.PowerSaver
                 slotColor: Theme.errorContainer
 
                 SettingsRow {
